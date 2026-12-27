@@ -1414,6 +1414,7 @@ async function runQuickScan() {
   dot.className = "diag-dot diag-" + worst;
   dot.title = worst === "ok" ? "All fine" : worst === "warn" ? "Small issue" : "Critical issue";
   renderDiagPopup(worst);
+  if (worst === "error") showToast("A system problem was found. Tap the red icon.", "error");
 }
 function renderDiagPopup(worst) {
   const issues = (quickScanResults || []).filter(r => r.level !== "ok");
