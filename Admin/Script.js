@@ -1854,6 +1854,32 @@ function renderDirectory() {
   });
 }
 
+// Rename a project from Owner Tools (the server updates everything that uses the name)
+function showProjectRename(p, box) {
+  if (p.name === CONFIG.BOD_PROJECT) { box.innerHTML = '<p class="owner-hint">This name cannot be changed.</p>'; return; }
+  box.innerHTML = `<input type="text" class="edit-input" maxlength="100" aria-label="Project name" value="${escapeAttr(p.name)}">
+    <button type="button" class="owner-btn">Save name</button><p class="owner-hint" role="status"></p>`;
+  const input = box.querySelector("input"), btn = box.querySelector("button"), msg = box.querySelector("p");
+  btn.addEventListener("click", async () => {
+    const name = input.value.trim();
+    if (!name || name === p.name) return;
+    if (!confirm(`Rename "${p.name}" to "${name}" everywhere?`)) return;
+    btn.disabled = true;
+    msg.textContent = "Saving…";
+    try {
+      const list = await (await fetch(CONFIG.SCRIPT_URL + "?action=getProjects")).json();
+      const found = list.find(x => x.name === p.name);
+      if (!found) msg.textContent = "Project not found. Close and open this window again.";
+      else {
+        const r = await api({ action: "updateProject", row: found.row, name, status: found.status, color: found.color });
+        if (r.success) { p.name = name; showToast("Renamed everywhere.", "success"); openProjectDetail(p); return; }
+        msg.textContent = r.error || "Could not rename.";
+      }
+    } catch (e) { msg.textContent = "Network error."; }
+    btn.disabled = false;
+  });
+}
+
 // Folder link for one project (Owner Tools → Projects)
 async function showProjectDrive(name, box) {
   try {
@@ -1888,11 +1914,13 @@ async function openProjectDetail(p) {
   const rest = p.members.filter(m => !lead.includes(m));
   const row = (m) => `<div class="dir-line"><i class="fas fa-user"></i> <strong>${escapeHTML(m.name || m.phone)}</strong> · ${escapeHTML(m.role)} <span class="dir-sub">${escapeHTML(m.phone)}</span></div>`;
   body.innerHTML = `<div class="dir-card"><div class="dir-title"><span class="project-dot" style="background:${escapeAttr(p.color)}"></span> ${escapeHTML(p.name)} ${dirBadge(p.status)}</div></div>
+    <h5 class="dir-h">Project name</h5><div id="projRename"></div>
     <h5 class="dir-h">Google Drive folder</h5><div id="projDrive"><p class="owner-hint">Loading…</p></div>
     <h5 class="dir-h">Chair / Director</h5>${lead.length ? lead.map(row).join("") : '<p class="owner-hint">No chair or director listed.</p>'}
     <h5 class="dir-h">Other members</h5>${rest.length ? rest.map(row).join("") : '<p class="owner-hint">No other members.</p>'}
     <h5 class="dir-h">Posts</h5><div id="projPosts"><p class="owner-hint">Loading…</p></div>`;
   showProjectDrive(p.name, $("projDrive"));
+  showProjectRename(p, $("projRename"));
   try {
     const r = await api({ action: "getDirectory", kind: "projectPosts", project: p.name });
     const box = $("projPosts");
