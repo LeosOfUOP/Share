@@ -73,6 +73,27 @@ function showProjectPicker() {
   showOnly("projectPickerScreen");
   renderPickerScreen();          // defined in Script.js
   refreshMyProjects();
+  checkSystem();
+}
+
+// Runs silently. Members see a message only when something is really wrong.
+async function checkSystem() {
+  let problem = "";
+  try {
+    const r = await api({ action: "health", token: activeSession.token });
+    if (!r.success) problem = r.error || "The system has a problem. Please tell an admin.";
+  } catch (e) { problem = "Cannot reach the system. Check your internet, or tell an admin."; }
+  let bar = document.getElementById("systemWarning");
+  if (!problem) { bar?.remove(); return; }
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "systemWarning";
+    bar.setAttribute("role", "alert");
+    bar.style.cssText = "position:fixed;left:0;right:0;bottom:0;z-index:9999;background:#d64545;color:#fff;padding:.8rem 1rem;text-align:center;font-weight:600";
+    bar.onclick = () => bar.remove();
+    document.body.appendChild(bar);
+  }
+  bar.textContent = problem;
 }
 
 // Names can change while someone is logged in, so read them again from the server
