@@ -568,9 +568,20 @@ function _mediaMsg(html, kind) {
 }
 function _setBusy(on) { mediaBusy = on; const b = _submitBtn(); if (b) b.disabled = on; }
 
-mediaFile?.addEventListener("change", () => {
-  const files = Array.from(mediaFile.files || []);
-  mediaFile.value = "";                       // lets the same file be picked again
+// Android can lose access to a picked file, so keep our own copy of it in memory
+async function _copyToMemory(f) {
+  if (f.size > 25 * 1024 * 1024) return f;    // big videos are too heavy to copy
+  for (let i = 0; i < 3; i++) {
+    try { return new File([await f.arrayBuffer()], f.name, { type: f.type, lastModified: f.lastModified }); }
+    catch (e) { console.warn("Could not read " + f.name, e); await new Promise(r => setTimeout(r, 700)); }
+  }
+  return f;
+}
+
+mediaFile?.addEventListener("change", async () => {
+  const files = [];
+  for (const f of Array.from(mediaFile.files || [])) files.push(await _copyToMemory(f));
+  mediaFile.value = "";                       // only after reading; lets the same file be picked again
   handleMediaSelect(files);
 });
 
@@ -778,7 +789,7 @@ function _startJob(f) {
   job.promise = uploadMedia(f, {
     signal: job.ctrl.signal,
     onProgress: (p) => { if (!live()) return; job.pct = p; job.note = ""; _paintTile(f); _updateUploadSummary(); },
-    onRetry: (n) => { if (!live()) return; job.note = `Connection problem, trying again (${n}/3)…`; _paintTile(f); }
+    onRetry: (n) => { if (!live()) return; job.note = `Connection problem, trying again (${n}/5)…`; _paintTile(f); }
   }).then(url => {
     if (!live()) return;
     job.status = "done"; job.url = url; job.pct = 100;
