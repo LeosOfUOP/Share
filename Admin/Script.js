@@ -1236,43 +1236,8 @@ function renderProjectsList(projects) {
     item.className = "project-list-item";
     item.innerHTML = `
       <span class="project-dot" style="background:${escapeAttr(p.color)};"></span>
-      <button type="button" class="project-name project-name-btn" title="Tap to rename"></button>
-      <select class="project-status-select ${status}" aria-label="Project status">
-        <option value="ongoing">Ongoing</option><option value="tobe">To Be</option><option value="completed">Completed</option>
-      </select>
-      <div class="project-actions"><button class="proj-delete-btn" title="Remove"><i class="fas fa-trash"></i></button></div>`;
-    const nameBtn = item.querySelector(".project-name");
-    nameBtn.innerHTML = '<span></span> <i class="fas fa-pen"></i>';
-    nameBtn.querySelector("span").textContent = p.name;
-    nameBtn.addEventListener("click", () => {
-      const input = document.createElement("input");
-      input.type = "text"; input.className = "edit-input project-rename-input"; input.value = p.name; input.maxLength = 80;
-      nameBtn.replaceWith(input); input.focus(); input.select();
-      let done = false;
-      const finish = async (save) => {
-        if (done) return; done = true;
-        const v = input.value.trim();
-        if (!save || !v || v === p.name) { loadProjects(); return; }
-        const r = await api({ action: "updateProject", row: p.row, name: v, status: sel.value, color: p.color });
-        if (r.success) showToast("Renamed. Users and posts were updated too.", "success"); else showToast(r.error || "Could not rename.", "error");
-        loadProjects();
-      };
-      input.addEventListener("keydown", (e) => { if (e.key === "Enter") finish(true); if (e.key === "Escape") finish(false); });
-      input.addEventListener("blur", () => finish(true));
-    });
-    const sel = item.querySelector("select");
-    sel.value = status;
-    sel.addEventListener("change", async () => {
-      sel.className = "project-status-select " + sel.value;
-      const r = await api({ action: "updateProject", row: p.row, name: p.name, status: sel.value, color: p.color });
-      if (r.success) showToast(sel.value === "completed" ? "Project marked Completed." : "Status saved.", "success");
-      else { showToast(r.error || "Could not save.", "error"); loadProjects(); }
-    });
-    item.querySelector(".proj-delete-btn").addEventListener("click", async () => {
-      if (!confirm(`Remove project "${p.name}"?`)) return;
-      await api({ action: "removeProject", row: p.row });
-      await loadProjects();
-    });
+      <span class="project-name">${escapeHTML(p.name)}</span>
+      ${dirBadge(status)}`;
     list.appendChild(item);
   });
 }
@@ -1854,29 +1819,45 @@ function renderDirectory() {
   });
 }
 
-// Rename a project from Owner Tools (the server updates everything that uses the name)
+// Edit a project from Owner Tools (the server updates everything that uses the name)
 function showProjectRename(p, box) {
-  if (p.name === CONFIG.BOD_PROJECT) { box.innerHTML = '<p class="owner-hint">This name cannot be changed.</p>'; return; }
+  if (p.name === CONFIG.BOD_PROJECT) { box.innerHTML = '<p class="owner-hint">This project cannot be changed.</p>'; return; }
   box.innerHTML = `<input type="text" class="edit-input" maxlength="100" aria-label="Project name" value="${escapeAttr(p.name)}">
-    <button type="button" class="owner-btn">Save name</button><p class="owner-hint" role="status"></p>`;
-  const input = box.querySelector("input"), btn = box.querySelector("button"), msg = box.querySelector("p");
-  btn.addEventListener("click", async () => {
-    const name = input.value.trim();
-    if (!name || name === p.name) return;
-    if (!confirm(`Rename "${p.name}" to "${name}" everywhere?`)) return;
-    btn.disabled = true;
+    <select class="edit-input" aria-label="Status"><option value="ongoing">Ongoing</option><option value="tobe">To Be</option><option value="completed">Completed</option></select>
+    <input type="color" aria-label="Colour" value="${escapeAttr(p.color || "#b34e1a")}">
+    <button type="button" class="owner-btn">Save changes</button>
+    <button type="button" class="owner-btn"><i class="fas fa-trash"></i> Remove project</button><p class="owner-hint" role="status"></p>`;
+  const [input, color] = box.querySelectorAll("input"), sel = box.querySelector("select");
+  const [saveBtn, delBtn] = box.querySelectorAll("button"), msg = box.querySelector("p");
+  sel.value = p.status || "ongoing";
+  const send = async (makePayload, done) => {
+    saveBtn.disabled = delBtn.disabled = true;
     msg.textContent = "Saving…";
     try {
       const list = await (await fetch(CONFIG.SCRIPT_URL + "?action=getProjects")).json();
       const found = list.find(x => x.name === p.name);
       if (!found) msg.textContent = "Project not found. Close and open this window again.";
       else {
-        const r = await api({ action: "updateProject", row: found.row, name, status: found.status, color: found.color });
-        if (r.success) { p.name = name; showToast("Renamed everywhere.", "success"); openProjectDetail(p); return; }
-        msg.textContent = r.error || "Could not rename.";
+        const r = await api(makePayload(found.row));
+        if (r.success) return done();
+        msg.textContent = r.error || "Could not save.";
       }
     } catch (e) { msg.textContent = "Network error."; }
-    btn.disabled = false;
+    saveBtn.disabled = delBtn.disabled = false;
+  };
+  saveBtn.addEventListener("click", () => {
+    const name = input.value.trim();
+    if (!name) return;
+    if (name !== p.name && !confirm(`Rename "${p.name}" to "${name}" everywhere?`)) return;
+    send(row => ({ action: "updateProject", row, name, status: sel.value, color: color.value }), () => {
+      Object.assign(p, { name, status: sel.value, color: color.value });
+      showToast("Saved.", "success");
+      openProjectDetail(p);
+    });
+  });
+  delBtn.addEventListener("click", () => {
+    if (!confirm(`Remove project "${p.name}"?`)) return;
+    send(row => ({ action: "removeProject", row }), () => { msg.textContent = "Removed. Close and open Projects to refresh the list."; });
   });
 }
 
@@ -1914,7 +1895,7 @@ async function openProjectDetail(p) {
   const rest = p.members.filter(m => !lead.includes(m));
   const row = (m) => `<div class="dir-line"><i class="fas fa-user"></i> <strong>${escapeHTML(m.name || m.phone)}</strong> · ${escapeHTML(m.role)} <span class="dir-sub">${escapeHTML(m.phone)}</span></div>`;
   body.innerHTML = `<div class="dir-card"><div class="dir-title"><span class="project-dot" style="background:${escapeAttr(p.color)}"></span> ${escapeHTML(p.name)} ${dirBadge(p.status)}</div></div>
-    <h5 class="dir-h">Project name</h5><div id="projRename"></div>
+    <h5 class="dir-h">Edit project</h5><div id="projRename"></div>
     <h5 class="dir-h">Google Drive folder</h5><div id="projDrive"><p class="owner-hint">Loading…</p></div>
     <h5 class="dir-h">Chair / Director</h5>${lead.length ? lead.map(row).join("") : '<p class="owner-hint">No chair or director listed.</p>'}
     <h5 class="dir-h">Other members</h5>${rest.length ? rest.map(row).join("") : '<p class="owner-hint">No other members.</p>'}
