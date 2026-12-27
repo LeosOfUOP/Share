@@ -73,6 +73,19 @@ function showRegistrationScreen() {
 function showProjectPicker() {
   showOnly("projectPickerScreen");
   renderPickerScreen();          // defined in Script.js
+  refreshMyProjects();
+}
+
+// Names can change while someone is logged in, so read them again from the server
+async function refreshMyProjects() {
+  try {
+    const r = await api({ action: "getMyProfile", token: activeSession.token });
+    if (!r.success || !Array.isArray(r.projects)) return;
+    if (JSON.stringify(r.projects) === JSON.stringify(activeSession.projects || [])) return;
+    activeSession.projects = r.projects;
+    sessionStorage.setItem("auth", JSON.stringify(activeSession));
+    renderPickerScreen();
+  } catch (e) { console.error("refreshMyProjects", e); }
 }
 
 function showAdminChoiceScreen() {
