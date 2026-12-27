@@ -67,7 +67,6 @@ function showOtpScreen(email) {
 
 function showRegistrationScreen() {
   showOnly("registerScreen");
-  if (projectRows.length === 0) addProjectRow("", "");
 }
 
 function showProjectPicker() {
@@ -402,7 +401,6 @@ document.getElementById("registerConfirmBtn")?.addEventListener("click", async (
     if (!project || !role) { alert("Fill all project rows"); return; }
     projects.push({ project, role });
   }
-  if (!projects.length) { alert("Add at least one project"); return; }
   if (!signupState.ticket || !signupState.password) { alert("Session expired. Start again."); showSignupEmailScreen(); return; }
 
   showLoading("Creating your account…");
